@@ -176,11 +176,11 @@ const cam = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 220);
 })();
 
 // ---------- lights
-const hemi = new THREE.HemisphereLight(0xe4ecf8, 0x2a2f38, 1.0);
+const hemi = new THREE.HemisphereLight(0xe4ecf8, 0x2a2f38, 0.75);
 scene.add(hemi);
-scene.add(new THREE.AmbientLight(0x4a5160, 0.8));
+scene.add(new THREE.AmbientLight(0x4a5160, 0.5));
 const TESTMODE = /[?&]test=1/.test(location.search);
-const key = new THREE.DirectionalLight(0xfff6ea, 1.9);
+const key = new THREE.DirectionalLight(0xfff6ea, 2.7);
 key.position.set(-9, 19, 7);
 key.castShadow = true;
 key.shadow.mapSize.set(TESTMODE ? 512 : 2048, TESTMODE ? 512 : 2048);
@@ -271,13 +271,49 @@ function courtTex(){
   return t;
 }
 const floorMat = new THREE.MeshPhysicalMaterial({
-  map: courtTex(), roughness: 0.16, metalness: 0.05,
-  clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.2
+  map: courtTex(), roughness: 0.1, metalness: 0.12,
+  clearcoat: 1.0, clearcoatRoughness: 0.04, envMapIntensity: 2.2
 });
 const floor = new THREE.Mesh(new THREE.PlaneGeometry(COURT_W, COURT_L), floorMat);
 floor.rotation.x = -Math.PI/2;
 floor.receiveShadow = true;
 scene.add(floor);
+
+// pools of light lying on the varnish, and a warm streak off the rim
+(function gloss(){
+  function blobTex2(alpha, col){
+    const S2 = 256, c = document.createElement('canvas');
+    c.width = c.height = S2;
+    const g = c.getContext('2d');
+    const gr = g.createRadialGradient(S2/2,S2/2,2,S2/2,S2/2,S2/2);
+    gr.addColorStop(0,'rgba('+col+','+alpha+')');
+    gr.addColorStop(0.5,'rgba('+col+','+(alpha*0.4)+')');
+    gr.addColorStop(1,'rgba('+col+',0)');
+    g.fillStyle = gr; g.fillRect(0,0,S2,S2);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  const pools = [
+    [-4.2, -1.5, 11, 13, 0.16],
+    [ 4.2, -1.5, 11, 13, 0.16],
+    [ 0,   -4.6, 13,  7, 0.22],
+    [ 0,    3.2, 10,  8, 0.12]
+  ];
+  for(const [x,z,w,d,o] of pools){
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w,d),
+      new THREE.MeshBasicMaterial({map:blobTex2(0.6,'255,246,224'), transparent:true,
+        opacity:o, blending:THREE.AdditiveBlending, depthWrite:false}));
+    m.rotation.x = -Math.PI/2; m.position.set(x, 0.008, z);
+    scene.add(m);
+  }
+  const streak = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 5.4),
+    new THREE.MeshBasicMaterial({map:blobTex2(0.6,'255,150,90'), transparent:true,
+      opacity:0.22, blending:THREE.AdditiveBlending, depthWrite:false}));
+  streak.rotation.x = -Math.PI/2;
+  streak.position.set(0, 0.009, HOOPS.z + 2.4);
+  scene.add(streak);
+})();
 
 const out = new THREE.Mesh(new THREE.PlaneGeometry(150,150),
   new THREE.MeshStandardMaterial({color:0x0b0f15, roughness:0.95}));
@@ -298,6 +334,42 @@ scene.add(out);
     m.position.set(wx, h/2, wz); m.rotation.y = ry; m.receiveShadow = true;
     scene.add(m);
   }
+  // stands: three tiers ringing the court, one instanced crowd so it costs one draw
+  const R0 = 9.6;
+  const tierMat = new THREE.MeshStandardMaterial({color:0x1b212b, roughness:0.92});
+  for(let t2=0;t2<3;t2++){
+    const rr = R0 + t2*2.4;
+    const h = 1.0 + t2*0.95;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(rr, rr, h, 40, 1, true), tierMat);
+    ring.position.y = h/2 + t2*0.95;
+    ring.material.side = THREE.DoubleSide;
+    scene.add(ring);
+  }
+  const N = 620;
+  const bodyGeo = new THREE.BoxGeometry(0.36, 0.52, 0.32);
+  const crowdMat = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.95});
+  const crowd = new THREE.InstancedMesh(bodyGeo, crowdMat, N);
+  crowd.instanceMatrix.setUsage(THREE.StaticDrawUsage);
+  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion();
+  const v4 = new THREE.Vector3(), s4 = new THREE.Vector3();
+  const col = new THREE.Color();
+  for(let i=0;i<N;i++){
+    const a = (i/N)*Math.PI*2 + Math.random()*0.02;
+    const t3 = Math.random();
+    const rr = R0 + 0.4 + t3*5.6;
+    const yy = 0.95 + (rr-R0)*0.42 + Math.random()*0.2;
+    v4.set(Math.cos(a)*rr, yy, Math.sin(a)*rr);
+    q4.setFromAxisAngle(new THREE.Vector3(0,1,0), -a + Math.PI/2);
+    s4.set(1, 0.85 + Math.random()*0.4, 1);
+    m4.compose(v4, q4, s4);
+    crowd.setMatrixAt(i, m4);
+    const hh = [0.0, 0.03, 0.58, 0.11][Math.floor(Math.random()*4)];
+    col.setHSL(hh, 0.22 + Math.random()*0.2, 0.18 + Math.random()*0.26);
+    crowd.setColorAt(i, col);
+  }
+  crowd.instanceMatrix.needsUpdate = true;
+  scene.add(crowd);
+
   const pad = new THREE.Mesh(new THREE.BoxGeometry(9.4, 1.15, 0.2),
     new THREE.MeshStandardMaterial({color:0x8f2b26, roughness:0.88}));
   pad.position.set(0, 0.62, -COURT_L/2-5.2); scene.add(pad);
